@@ -4,7 +4,7 @@
     "@modelcontextprotocol/client": "^2.4.0",
     "@riavzon/ai": "^2.2.2",
     "@riavzon/utils": "^1.4.0",
-    "@steipete/summarize-core": "^0.26.1",
+    "@steipete/summarize-core": "^0.31.1",
     "better-sqlite3": "^13.2.0",
     "exceljs": "^4.4.0",
     "marked": "^18.4.0",
