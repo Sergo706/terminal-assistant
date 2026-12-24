@@ -34,6 +34,7 @@ cp .env.example .env
 | Embeddings    | `OPENAI_EMBEDDING_API_KEY`, `OPENAI_EMBEDDING_BASE_URL`, `EMBEDDING_RETRIEVAL_MODEL`, `EMBEDDING_MATCHING_MODEL`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_QUERY_PREFIX`, `EMBEDDING_DOCUMENT_PREFIX` |
 | Web search    | `DEEPSEEK_SEARCH_API_KEY`                                                                                                                                                                       |
 | Media tools   | `FFMPEG_BIN`, `WHISPER_CPP_BIN`, `WHISPER_CPP_MODEL_PATH`, `WHISPER_CPP_MODEL_VAD_PATH`                                                                                                         |
+| MCP servers   | `AI_WORKSPACE_DIR`, `FFMPEG_SKILL_DIR`, `FFMPEG_SKILL_TIMEOUT`, `FFMPEG_SKILL_HW`, `FFMPEG_SKILL_MCP_FULL`, `YTDLP_COOKIES_FROM_BROWSER`                                                        |
 | RAG ingestion | `RAG_DOCUMENTS_PATHS` (comma-separated; empty or unset skips ingestion)                                                                                                                         |
 
 `EMBEDDING_QUERY_PREFIX` and `EMBEDDING_DOCUMENT_PREFIX` are trimmed by `envStr`;
@@ -69,23 +70,52 @@ Logs are written to `debug.log` by `utils/silentLogger.ts`.
 
 ## Tools
 
-Tools are configured in [`utils/agent.ts`](utils/agent.ts) under `tools`:
+The agent gets its tools from [`utils/agent.ts`](utils/agent.ts). The `tools` object
+there has three parts: built-in tools that [`@riavzon/ai`](https://ai.riavzon.com/)
+implements, custom tools defined in this repo, and MCP servers that run as child
+processes. You can add, remove, or reconfigure any of them.
 
-- **`common`** — built-in agent tools: `calculator`, `get_current_datetime`,
-  `extractor` (media extraction/transcription via ffmpeg + whisper.cpp),
-  `list_documents`, `search_db`, and `get_document` (reads chunks from the RAG index).
-- **`specs`** — custom tool definitions: `search_web` (`tools/webTool.ts`, DeepSeek
-  search) and the bash tool (`tools/bash-tool/`, confirmation-gated, read-only
-  detection, cwd resolution).
-- **`mcp`** — external MCP servers started as child processes:
-  - `ffmpeg-skill` — video/audio editing, transcription, Shorts pipeline
-    ([kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill), local server
-    at `~/.claude/skills/ffmpeg-skill/mcp/server.py`)
-  - `fs` — filesystem reads (write tools excluded) scoped to `ai-workspace`
-  - `chrome` — headless Chrome automation via `chrome-devtools-mcp`
-  - `yt-dlp` — video/audio downloads via `@kevinwatt/yt-dlp-mcp`
+### Built-in tools
 
-Tool-returned media can be forwarded to the model through `tools.media`.
+The `tools.common` array turns on the tools the library ships. `calculator`
+and `get_current_datetime` do what their names say. `extractor` pulls text and
+transcripts out of media with ffmpeg and whisper.cpp. `list_documents` and
+`get_document` browse the RAG index, and `search_db` runs the semantic search the agent
+is told to try first.
+
+### Custom tools
+
+The `tools.specs` array holds tools defined in this repo. `search_web`
+([`tools/webTool.ts`](tools/webTool.ts)) calls DeepSeek search. The bash tool
+([`tools/bash-tool/`](tools/bash-tool/)) runs shell commands: read-only commands go
+through without asking, anything else prompts you to confirm first, and commands run
+in the working directory you set with `/cd`.
+
+### MCP servers
+
+The `tools.mcp` array starts external MCP servers as child processes. Each entry
+declares a `namespace`, the `command` and `args` that launch the server, and optional
+settings such as `env`, `cwd`, `exclude`, `policy`, and timeouts. The repo configures
+four servers:
+
+- `ffmpeg-skill` runs the video and audio editor from
+  [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill); the server is
+  loaded from `FFMPEG_SKILL_DIR/mcp/server.py`, and its model path comes from
+  `WHISPER_CPP_MODEL_PATH`.
+- `fs` gives the agent read-only access to `AI_WORKSPACE_DIR`; the write and edit
+  tools are excluded.
+- `chrome` automates a headless Chrome browser through
+  [`chrome-devtools-mcp`](https://www.npmjs.com/package/chrome-devtools-mcp), with
+  its filesystem root set to `AI_WORKSPACE_DIR`.
+- `yt-dlp` downloads videos and audio through
+  [`@kevinwatt/yt-dlp-mcp`](https://www.npmjs.com/package/@kevinwatt/yt-dlp-mcp) into
+  `AI_WORKSPACE_DIR`.
+
+### Tool media
+
+When a tool returns an image, audio clip, or document, `tools.media` decides whether
+the agent passes it to the model. Images and documents are forwarded as content parts;
+audio is transcribed with whisper.cpp first and sent as text.
 
 ## Customizing
 
@@ -132,7 +162,6 @@ To switch providers or run it on your own infra:
 4. **Or disable web search entirely** — remove `searchSpecs` from `tools.specs` in
    `utils/agent.ts` (and the `search_web` mention in `systemInstructions`), then drop
    `DEEPSEEK_SEARCH_API_KEY` from `.env` / `.env.example`.
-
 
 ## Docs
 

@@ -1,4 +1,5 @@
 import { createAgent, getDocument, searchDb } from "@riavzon/ai";
+import { envRequired, envStr } from "@riavzon/utils/server";
 import { createBashToolSpec } from "../tools/bash-tool/bashToolDefinitions";
 import { searchSpecs } from "../tools/webTool";
 import type { Interface } from "node:readline/promises";
@@ -10,6 +11,17 @@ export async function buildAgent(
   rl: Interface,
   model: string,
 ) {
+  const workspaceDir = envRequired("AI_WORKSPACE_DIR");
+  const ffmpegSkillDir = envRequired("FFMPEG_SKILL_DIR");
+  const whisperModelPath = envRequired("WHISPER_CPP_MODEL_PATH");
+  const ffmpegSkillTimeout = envStr("FFMPEG_SKILL_TIMEOUT", "1800");
+  const ffmpegSkillHw = envStr("FFMPEG_SKILL_HW", "1");
+  const ffmpegSkillMcpFull = envStr("FFMPEG_SKILL_MCP_FULL", "1");
+  const ytDlpCookiesFromBrowser = envStr(
+    "YTDLP_COOKIES_FROM_BROWSER",
+    "chrome",
+  );
+
   const agent = await createAgent({
     compaction: {
       attempts: 2,
@@ -52,7 +64,7 @@ export async function buildAgent(
       "If the knowledge base has no match, answer directly from general knowledge (or `search_web` for live facts) WITHOUT explaining what is or isn't in the knowledge base.",
 
       "When editing video or audio, use the `ffmpeg-skill` MCP tools and never overwrite original source files.",
-      "When calling `ffmpeg-skill__caption` (or any `ffmpeg-skill` transcription tool), omit `model` and `engine`. The environment already selects whisper.cpp and the installed model; passing a short name like `small` makes whisper-cli fail because it is treated as a literal file path. If a `model` is truly required, use the full path `/home/sergio/test/whisper.cpp/models/ggml-small.bin`.",
+      `When calling \`ffmpeg-skill__caption\` (or any \`ffmpeg-skill\` transcription tool), omit \`model\` and \`engine\`. The environment already selects whisper.cpp and the installed model; passing a short name like \`small\` makes whisper-cli fail because it is treated as a literal file path. If a \`model\` is truly required, use the full path \`${whisperModelPath}\`.`,
       "To pick viral or meaningful moments from a long video, do not rely on loudness highlights alone: transcribe the full video to an `.srt` file first (`ffmpeg-skill__caption` with `transcribe: true` and `write_srt`), read that `.srt` file with the `fs` tools, and choose self-contained segments with strong hooks.",
       'Follow this stage order for Shorts/Reels: probe -> cut -> silence (tight jump cuts) -> fit (9:16 1080x1920 BEFORE captions so text never crops off-frame) -> caption (`transcribe: true`, `animate: "pop"`, `karaoke: true`, `max_lines: 2`) -> graphics (optional hook title) -> loudness (-14 LUFS) -> export (`preset: "reels"`) -> check (`platform: "reels"`).',
       "Since you cannot visually inspect PNG contact sheets returned by `look`, skip `look` and verify outputs using `probe` and `check`. if u can inspect the PNG inspect it directly",
@@ -64,32 +76,27 @@ export async function buildAgent(
         {
           namespace: "ffmpeg-skill",
           command: "python3",
-          args: ["/home/sergio/.claude/skills/ffmpeg-skill/mcp/server.py"],
+          args: [`${ffmpegSkillDir}/mcp/server.py`],
           requestTimeoutMs: 1_200_000,
           resetTimeoutOnProgress: true,
           onProgress: printMcpProgress,
           policy: { concurrency: 1 },
           env: {
             PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-            FFMPEG_SKILL_ROOTS: "/home/sergio/test/ai-workspace",
-            FFMPEG_SKILL_MCP_FULL: "1",
+            FFMPEG_SKILL_ROOTS: workspaceDir,
+            FFMPEG_SKILL_MCP_FULL: ffmpegSkillMcpFull,
             FFMPEG_SKILL_ASR_ENGINE: "whisper.cpp",
-            FFMPEG_SKILL_ASR_MODEL:
-              "/home/sergio/test/whisper.cpp/models/ggml-small.bin",
-            FFMPEG_SKILL_TIMEOUT: "1800",
-            FFMPEG_SKILL_HW: "1",
+            FFMPEG_SKILL_ASR_MODEL: whisperModelPath,
+            FFMPEG_SKILL_TIMEOUT: ffmpegSkillTimeout,
+            FFMPEG_SKILL_HW: ffmpegSkillHw,
           },
-          cwd: "/home/sergio/test/ai-workspace",
+          cwd: workspaceDir,
           stderr: "pipe",
         },
         {
           namespace: "fs",
           command: "npx",
-          args: [
-            "-y",
-            "@modelcontextprotocol/server-filesystem",
-            "/home/sergio/test/ai-workspace",
-          ],
+          args: ["-y", "@modelcontextprotocol/server-filesystem", workspaceDir],
           exclude: ["write_file", "edit_file", "move_file", "create_directory"],
           onProgress: printMcpProgress,
           stderr: "pipe",
@@ -111,7 +118,7 @@ export async function buildAgent(
             "--no-usage-statistics",
             "--no-performance-crux",
             // "--userDataDir=~/.config/google-chrome/Default"
-            "--filesystemRoot=/home/sergio/test/ai-workspace",
+            `--filesystemRoot=${workspaceDir}`,
           ],
           // Mode B: Agent attaches to an already-running Chrome on port 9222
           // args: [
@@ -120,11 +127,11 @@ export async function buildAgent(
           //   "--browser-url=http://127.0.0.1:9222",
           //   "--idleTimeout=20m",
           //   "--no-usage-statistics",
+          //   // "--no-performance-crux",
           //   // "--userDataDir=~/.config/google-chrome/Default"
-          //   "--no-performance-crux",
-          //   "--filesystemRoot=/home/sergio/test/ai-workspace",
+          //   `--filesystemRoot=${workspaceDir}`,
           // ],
-          cwd: "/home/sergio/test/ai-workspace",
+          cwd: workspaceDir,
           stderr: "pipe",
           policy: { concurrency: 3 },
         },
@@ -137,10 +144,10 @@ export async function buildAgent(
           args: ["-y", "@kevinwatt/yt-dlp-mcp@latest"],
           env: {
             ...process.env,
-            YTDLP_COOKIES_FROM_BROWSER: "chrome",
-            YTDLP_DOWNLOADS_DIR: "/home/sergio/test/ai-workspace",
+            YTDLP_COOKIES_FROM_BROWSER: ytDlpCookiesFromBrowser,
+            YTDLP_DOWNLOADS_DIR: workspaceDir,
           },
-          cwd: "/home/sergio/test/ai-workspace",
+          cwd: workspaceDir,
           stderr: "pipe",
         },
       ],
