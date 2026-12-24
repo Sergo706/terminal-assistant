@@ -93,7 +93,6 @@ export async function deepSeekSearchEngine(options: DeepSeekSearchConfig) {
   return results as DeepSeekSearchResults[];
 }
 
-
 export const searchSpecs: ToolSpec<unknown> = {
   name: "search_web",
   definitions: {

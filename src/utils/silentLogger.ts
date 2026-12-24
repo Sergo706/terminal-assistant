@@ -13,17 +13,19 @@ const format = (arg: unknown): string => {
 
 export function createFileLogger(
   filePath = "debug.log",
-  context: unknown[] = []
+  context: unknown[] = [],
 ): Logger {
-  const write = (level: string) => (...args: unknown[]) => {
-    const line = [
-      new Date().toISOString(),
-      `[${level}]`,
-      ...context.map(format),
-      ...args.map(format),
-    ].join(" ");
-    appendFileSync(filePath, line + "\n");
-  };
+  const write =
+    (level: string) =>
+    (...args: unknown[]) => {
+      const line = [
+        new Date().toISOString(),
+        `[${level}]`,
+        ...context.map(format),
+        ...args.map(format),
+      ].join(" ");
+      appendFileSync(filePath, line + "\n");
+    };
 
   return {
     debug: write("DEBUG"),
