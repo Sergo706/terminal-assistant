@@ -1,0 +1,6 @@
+node_modules/
+*.log
+*.db-*
+*.db
+logged-chrome.md
+.env
